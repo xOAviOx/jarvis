@@ -1,0 +1,44 @@
+# ─────────────────────────────────────────────────────────────
+# Jarvis — configuration (single source of truth for paths & policy)
+# ─────────────────────────────────────────────────────────────
+
+[hotkey]
+# Push-to-talk: HOLD these keys together to record, RELEASE to send.
+# Tokens:
+#   modifiers ............ "ctrl" "alt" "shift" "cmd"   (match either side)
+#   right-side only ...... "ctrl_r" "alt_r" "shift_r" "cmd_r"
+#   named keys ........... "space" "enter" "tab" "f1".."f20"
+#   single character ..... "a", "/", etc.
+# Examples:  ["ctrl","alt"]   ["alt_r"]   ["f8"]   ["cmd","shift"]
+#
+# Default is Control+Option held together: easy to hold one-handed and it is
+# not a common macOS shortcut prefix, so it rarely fires by accident. (And any
+# accidental blip is dropped anyway — blank/too-short audio never reaches Claude.)
+keys = ["ctrl", "alt"]
+
+[stt]
+# whisper.cpp (installed via `brew install whisper-cpp`)
+binary   = "whisper-cli"                 # on PATH after brew install
+model    = "models/ggml-base.en.bin"     # relative to project root, or absolute
+language = "en"
+
+[audio]
+samplerate   = 16000   # whisper.cpp requires 16 kHz
+channels     = 1
+input_device = ""      # optional mic name/substring; empty = system default
+
+[tts]
+engine = "say"         # "say" (v1, built-in) | "kokoro" (v2, Phase 4)
+voice  = "Samantha"    # macOS `say` voice — list them with:  say -v '?'
+rate   = 190           # words per minute (say only)
+
+[claude]
+# The ONLY cloud call in the whole system. Uses your logged-in Claude Code
+# session — no API key, no secrets. Keep allowed_tools as NARROW as possible
+# and widen only when a later phase needs it.
+binary        = "claude"
+allowed_tools = ["Read"]          # Phase 1: read-only, safe
+# Appended to Claude's system prompt so the spoken answer stays tight:
+spoken_hint   = "You are a spoken voice assistant. Answer in plain conversational prose for text-to-speech: no markdown, no bullet points, no code fences, no headings. Be concise and end with one short spoken-summary sentence."
+# Saying any of these starts a fresh Claude session (clears short-term memory):
+reset_phrases = ["new chat", "new conversation", "reset conversation", "start over"]

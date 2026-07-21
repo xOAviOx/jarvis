@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# whisper.cpp models (large; download per README)
+models/
+*.bin
+
+# runtime scratch
+/tmp/jarvis_*
+*.wav
+
+# macOS
+.DS_Store
+
+# local overrides / anything secret (there should be NO secrets, but just in case)
+config.local.toml
+.env

@@ -1,0 +1,18 @@
+# Jarvis — Python dependencies (all free, all pip-installable)
+#
+# Phase 1 (core pipe) needs only these three:
+sounddevice>=0.4.6      # mic capture (needs portaudio: `brew install portaudio`)
+numpy>=1.24             # audio buffer handling
+pynput>=1.7.6           # global push-to-talk hotkey (needs Accessibility permission)
+
+# ── Not needed yet; added in later phases ──
+# ocrmac            # Phase 3: Apple Vision OCR
+# pytesseract       # Phase 3: Tesseract OCR fallback (also: `brew install tesseract`)
+# kokoro            # Phase 4: Kokoro-82M neural TTS (CPU)
+# soundfile         # Phase 4: play Kokoro audio
+# openwakeword      # Phase 5: "Hey Jarvis" wake word
+#
+# External (non-pip) tools, installed separately — see README:
+#   whisper.cpp  ->  brew install whisper-cpp
+#   claude CLI   ->  already installed & logged in (the reasoning tier)
+#   say, screencapture, pmset, sw_vers  ->  built into macOS
