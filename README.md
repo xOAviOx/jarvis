@@ -10,9 +10,12 @@ speaks back with the built-in macOS voice.
 keys, no paid cloud STT/TTS, no secrets in the repo. Nothing is ever streamed
 continuously to a model — it only acts when you hold the hotkey.
 
-> **Status: Phase 1 (the core pipe).** Hold hotkey → talk → hear Claude's
-> answer. Skills, routing, screen perception, and a neural voice come in later
-> phases (see the roadmap at the bottom).
+> **Status: Phase 3 (screen perception).** Simple, deterministic requests ("open
+> Spotify", "what's my battery", "lock the screen") run **instantly and offline
+> with no Claude call**. Anything ambiguous or reasoning-heavy escalates to
+> Claude — and on escalation it captures the screen and OCRs it so Claude can
+> answer about what's actually on your display ("what does this error mean?").
+> A neural voice comes next (roadmap at the bottom).
 
 ---
 
@@ -32,9 +35,16 @@ jarvisai/
 │   └── hotkey.py      # global push-to-talk via pynput
 ├── claude/
 │   └── client.py      # the ONLY cloud call: `claude -p --output-format json`
-├── router/            # Phase 2 (empty placeholder)
-├── skills/            # Phase 2 (empty placeholder)
-└── perception/        # Phase 3 (empty placeholder)
+├── router/
+│   └── router.py      # normalized keyword/regex matching → local vs escalate
+├── skills/
+│   ├── base.py        # normalize_text() + Skill/Match types
+│   ├── actions.py     # the handlers (source of truth for Phase 5 MCP tools)
+│   └── registry.py    # trigger patterns wired to actions
+└── perception/
+    ├── screen.py      # `screencapture -x` frame grab
+    ├── ocr.py         # Apple Vision (ocrmac) → Tesseract fallback
+    └── __init__.py    # Perception: capture + OCR + change-detection cache
 ```
 
 ---
@@ -113,8 +123,52 @@ Hold the hotkey and ask *"what's the capital of France?"* → you should hear
 never the agent's tool-use chatter. Ask a follow-up like *"what's its
 population?"* without saying "new chat" and it should keep context.
 
-> The first Claude call is the slow one (~20s cold) — that's normal for the
-> reasoning tier and exactly why instant local skills arrive in Phase 2.
+> Escalated (Claude) answers take a few seconds; the first call of a session is
+> the slow one (~20s cold). Local skills below answer instantly.
+
+### Phase 2 acceptance test
+
+- *"open Spotify"* → opens instantly, **no Claude call** (you'll see `⚡ open_app (local skill)`).
+- *"what's my battery"* → spoken instantly from `pmset`, no Claude call.
+- *"summarize this article"* → **escalates** to Claude (`🧠 asking Claude…`).
+
+## Local skills (Phase 2) — instant, offline, no Claude
+
+Matched by normalized keyword/regex. Anything not confidently matched escalates.
+
+| Skill | Say something like | Does |
+|---|---|---|
+| `open_app` | "open Spotify", "fire up Chrome" | `open -a` |
+| `battery` | "what's my battery", "am I charging" | `pmset -g batt` |
+| `disk` | "how much disk space", "storage" | `df -h /` |
+| `memory` | "how much memory", "RAM" | `sysctl` + `vm_stat` |
+| `cpu` | "CPU load", "how busy is it" | load average |
+| `macos_version` | "what macOS version" | `sw_vers` |
+| `system_status` | "how's my Mac", "system status" | battery+mem+disk+cpu |
+| `time` / `date` | "what time is it", "what's the date" | local clock |
+| `volume` | "volume up", "mute", "set volume to 30" | `osascript` |
+| `brightness` | "brightness up", "dimmer" | System Events keys* |
+| `lock_screen` | "lock the screen", "lock it" | Cmd+Ctrl+Q |
+
+\* Brightness uses simulated brightness keys and is best-effort per display.
+Tune the local-vs-escalate cutoff with `[router] threshold` in `config.toml`.
+
+---
+
+## Screen perception (Phase 3)
+
+**Only when a request escalates to Claude**, Jarvis captures the screen with
+`screencapture -x`, OCRs it (Apple Vision via `ocrmac`, falling back to
+Tesseract if present), and folds the text into the prompt so Claude can answer
+about what's on your display. A change-detection cache (exact frame hash) skips
+re-OCRing an identical back-to-back frame. Local skills never trigger capture,
+and nothing is ever streamed.
+
+- **Try it:** leave an error/traceback visible, hold the hotkey and ask *"what
+  does this error mean?"* → it answers from what's on screen (you'll see
+  `👁️ screen: N chars (vision OCR)`).
+- **Needs Screen Recording permission** for your terminal, or capture returns
+  only the wallpaper. Toggle it off in `config.toml` with `[perception] enabled = false`.
 
 ---
 
@@ -153,17 +207,21 @@ population?"* without saying "new chat" and it should keep context.
 - **`whisper model not found`** → download step #2, or fix `stt.model` path.
 - **`claude -p failed`** → make sure `claude` is on PATH and logged in
   (`claude` once interactively to confirm).
+- **Two voices / it speaks twice** → two instances were running. A single-
+  instance lock (`/tmp/jarvis.lock`) now prevents this; a second launch refuses
+  with "already running". If it ever refuses wrongly after a hard kill, delete
+  that stale lock file.
 
 ---
 
 ## Roadmap
 
-- **Phase 1 ✅** — core pipe (this).
-- **Phase 2** — deterministic skill registry + keyword/regex router (open app,
+- **Phase 1 ✅** — core pipe.
+- **Phase 2 ✅** — deterministic skill registry + keyword/regex router (open app,
   battery, volume, time…) that runs instantly with no Claude call; escalate
   only when unsure.
-- **Phase 3** — screen perception: on escalation, `screencapture` + Apple Vision
-  OCR feed on-screen context into the prompt.
+- **Phase 3 ✅** — screen perception: on escalation, `screencapture` + Apple Vision
+  OCR feed on-screen context into the prompt, with a change-detection cache. **(this)**
 - **Phase 4** — swap `say` for Kokoro-82M neural TTS behind the same interface.
 - **Phase 5** — smarter Ollama-based router, "Hey Jarvis" wake word, and the
   skill registry exposed to Claude Code as an MCP server.

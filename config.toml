@@ -16,6 +16,20 @@
 # accidental blip is dropped anyway — blank/too-short audio never reaches Claude.)
 keys = ["ctrl", "alt"]
 
+[router]
+# Minimum confidence to run a LOCAL skill instead of escalating to Claude.
+# The whole design biases toward escalation: a wrong local handler is a
+# confidently wrong answer, while a needless Claude call just costs a little
+# latency. Raise this to escalate more; lower it to stay local more often.
+threshold = 0.8
+
+[perception]
+# Phase 3: on escalation (and only then), capture the screen + OCR it so Claude
+# can answer about what's on-screen. Never runs for local skills; never streams.
+enabled    = true
+frame_path = "/tmp/jarvis_frame.png"
+max_chars  = 6000            # cap OCR text folded into the prompt
+
 [stt]
 # whisper.cpp (installed via `brew install whisper-cpp`)
 binary   = "whisper-cli"                 # on PATH after brew install

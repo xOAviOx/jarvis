@@ -5,9 +5,11 @@ sounddevice>=0.4.6      # mic capture (needs portaudio: `brew install portaudio`
 numpy>=1.24             # audio buffer handling
 pynput>=1.7.6           # global push-to-talk hotkey (needs Accessibility permission)
 
+# Phase 3 (screen perception):
+ocrmac>=1.0.0           # Apple Vision OCR (primary); pulls in Pillow + pyobjc
+# pytesseract           # OPTIONAL Tesseract fallback (also: `brew install tesseract`)
+
 # ── Not needed yet; added in later phases ──
-# ocrmac            # Phase 3: Apple Vision OCR
-# pytesseract       # Phase 3: Tesseract OCR fallback (also: `brew install tesseract`)
 # kokoro            # Phase 4: Kokoro-82M neural TTS (CPU)
 # soundfile         # Phase 4: play Kokoro audio
 # openwakeword      # Phase 5: "Hey Jarvis" wake word
