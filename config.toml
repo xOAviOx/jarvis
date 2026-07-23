@@ -42,14 +42,39 @@ channels     = 1
 input_device = ""      # optional mic name/substring; empty = system default
 
 [tts]
-engine = "say"         # "say" (v1, built-in) | "kokoro" (v2, Phase 4)
-voice  = "Samantha"    # macOS `say` voice — list them with:  say -v '?'
+engine = "kokoro"      # "kokoro" (neural, Phase 4) | "say" (built-in fallback)
+voice  = "Samantha"    # macOS `say` fallback voice — list them with:  say -v '?'
 rate   = 190           # words per minute (say only)
+# Kokoro-82M runs in its own Python 3.11 venv (its deps don't build on 3.14).
+# If Kokoro can't start, Jarvis automatically uses `say` instead.
+kokoro_python = ".venv-kokoro/bin/python"   # relative to project root, or absolute
+kokoro_voice  = "af_heart"   # af_heart, af_bella, am_michael, bf_emma, …
+kokoro_lang   = "a"          # 'a' = American English, 'b' = British English
+
+[mcp]
+# Phase 5: expose the local skill tier (open app, volume, brightness, lock, and
+# the battery/disk/memory/cpu readouts) to the Claude reasoning tier as callable
+# MCP tools. An ESCALATED request the keyword router can't match ("it's too
+# bright and too loud", "open my mail and my calendar") can then be ACTED on,
+# not just described. The tools are 100% local — the same handlers the instant
+# skill tier runs — so no new network: the "one cloud call only" guarantee holds.
+enabled     = true
+server_name = "jarvis_skills"     # tools appear to Claude as mcp__jarvis_skills__*
+# Interpreter that runs the stdio server. Empty = the same Python running Jarvis
+# (recommended; the server is pure-stdlib, so it needs nothing extra installed).
+python      = ""
+# Keep each Claude call hermetic: with strict on, `claude -p` uses ONLY this
+# server and ignores any other MCP servers you've configured globally in Claude
+# Code. Recommended true — it's what keeps Jarvis's tool surface narrow.
+strict      = true
+# Appended to Claude's system prompt so it knows it may act through these tools:
+tool_hint   = "You can control this Mac with your provided tools: open apps, set volume, set brightness, lock the screen, and read battery/memory/disk/CPU/system status. When the request calls for an action or live device info, CALL the appropriate tool rather than guessing, then give a brief spoken confirmation of what you did."
 
 [claude]
 # The ONLY cloud call in the whole system. Uses your logged-in Claude Code
 # session — no API key, no secrets. Keep allowed_tools as NARROW as possible
-# and widen only when a later phase needs it.
+# and widen only when a later phase needs it. (Phase 5 also allows the local
+# MCP skills server — see [mcp] — which adds no network, only local actions.)
 binary        = "claude"
 allowed_tools = ["Read"]          # Phase 1: read-only, safe
 # Appended to Claude's system prompt so the spoken answer stays tight:
