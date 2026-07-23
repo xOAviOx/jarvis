@@ -11,6 +11,7 @@ Say a reset phrase (e.g. "new chat") to clear conversational memory.
 from __future__ import annotations
 
 import atexit
+import json
 import os
 import sys
 import threading
@@ -26,8 +27,8 @@ from perception import Perception
 
 BANNER = r"""
    __ ___ _____   _____ ___
-  |  |   |  _  | | __  |   |  ___    Jarvis · Phase 3 (screen perception)
-  |  | | |     | |    -| | |  |_ -|   voice → route → skill | screen OCR + claude -p → say
+  |  |   |  _  | | __  |   |  ___    Jarvis · Phase 5 (Claude can act)
+  |  | | |     | |    -| | |  |_ -|   voice → route → skill | claude + MCP tools → kokoro
   |____/|__|__| |__|__|___|  |___|
 """
 
@@ -80,6 +81,44 @@ def _with_screen_context(user_text: str, screen_text: str) -> str:
     )
 
 
+def setup_mcp(cfg: dict) -> tuple[str | None, list[str], bool]:
+    """Phase 5: expose the local skills to Claude as an MCP server.
+
+    Writes a Claude Code MCP config (`.jarvis_mcp.json`) pointing at the
+    stdio server, and returns (config_path, allowed_tool_names, strict). The
+    allowed names are explicit — `mcp__<server>__<tool>`, one per skill — so the
+    tool surface handed to Claude stays as narrow and auditable as the rest of
+    the design. Returns (None, [], False) when MCP is disabled or can't be set up.
+    """
+    mcfg = cfg.get("mcp", {})
+    if not mcfg.get("enabled", False):
+        return None, [], False
+
+    root = cfg["_root"]
+    server_name = mcfg.get("server_name", "jarvis_skills")
+    python = mcfg.get("python") or sys.executable   # our pure-stdlib server
+    server_script = os.path.join(root, "skills", "mcp_server.py")
+    if not os.path.exists(server_script):
+        print(f"⚠️  MCP server script missing at {server_script!r}; "
+              f"Claude won't get the skill tools.")
+        return None, [], False
+
+    mcp_json = {"mcpServers": {server_name: {"command": python,
+                                             "args": [server_script]}}}
+    path = os.path.join(root, ".jarvis_mcp.json")
+    try:
+        with open(path, "w") as f:
+            json.dump(mcp_json, f, indent=2)
+    except OSError as e:
+        print(f"⚠️  couldn't write MCP config {path}: {e}; skipping skill tools.")
+        return None, [], False
+
+    # Enumerate the tool names from the server itself (single source of truth).
+    from skills.mcp_server import TOOLS
+    allowed = [f"mcp__{server_name}__{t['name']}" for t in TOOLS]
+    return path, allowed, bool(mcfg.get("strict", True))
+
+
 def print_permission_notes(keys: list[str]) -> None:
     combo = " + ".join(keys)
     print("macOS permissions this needs (System Settings → Privacy & Security):")
@@ -128,12 +167,27 @@ def main() -> int:
         engine=cfg["tts"]["engine"],
         voice=cfg["tts"].get("voice", ""),
         rate=cfg["tts"].get("rate", 190),
+        kokoro_python=cfg["tts"].get("kokoro_python"),
+        kokoro_voice=cfg["tts"].get("kokoro_voice", "af_heart"),
+        kokoro_lang=cfg["tts"].get("kokoro_lang", "a"),
     )
+    # Warm up Kokoro (loads the model) in the background so the first spoken
+    # reply isn't delayed. No-op for the 'say' engine.
+    threading.Thread(target=speaker.preload, daemon=True).start()
+
+    # Phase 5: wire the local skills to Claude as MCP tools (if enabled).
+    mcp_path, mcp_tools, mcp_strict = setup_mcp(cfg)
+    allowed_tools = list(cfg["claude"]["allowed_tools"]) + mcp_tools
+    system_prompt = cfg["claude"].get("spoken_hint", "")
+    if mcp_tools and cfg.get("mcp", {}).get("tool_hint"):
+        system_prompt = (system_prompt + " " + cfg["mcp"]["tool_hint"]).strip()
 
     session = ClaudeSession(
-        allowed_tools=cfg["claude"]["allowed_tools"],
-        append_system_prompt=cfg["claude"].get("spoken_hint"),
+        allowed_tools=allowed_tools,
+        append_system_prompt=system_prompt or None,
         binary=cfg["claude"].get("binary", "claude"),
+        mcp_config_path=mcp_path,
+        strict_mcp=mcp_strict,
     )
 
     router = Router(threshold=cfg.get("router", {}).get("threshold", 0.8))
@@ -151,6 +205,13 @@ def main() -> int:
 
     print(BANNER)
     print_permission_notes(keys)
+    if mcp_tools:
+        server_name = cfg.get("mcp", {}).get("server_name", "jarvis_skills")
+        print(f"🔧 {len(mcp_tools)} local skills exposed to Claude as MCP tools "
+              f"(mcp__{server_name}__*)"
+              f"{' — strict, only this server' if mcp_strict else ''}.")
+        print("   On an escalated request, Claude can act (open apps, volume, "
+              "brightness, lock, read status), not just answer.\n")
 
     # ── The pipeline ─────────────────────────────────────────────────────
     state = {"busy": False, "recording": False}
@@ -263,6 +324,8 @@ def main() -> int:
     except KeyboardInterrupt:
         print("\n👋 bye")
         ptt.stop()
+    finally:
+        speaker.close()
     return 0
 
 
