@@ -10,12 +10,15 @@ speaks back with the built-in macOS voice.
 keys, no paid cloud STT/TTS, no secrets in the repo. Nothing is ever streamed
 continuously to a model — it only acts when you hold the hotkey.
 
-> **Status: Phase 3 (screen perception).** Simple, deterministic requests ("open
+> **Status: Phase 5 (Claude can act).** Simple, deterministic requests ("open
 > Spotify", "what's my battery", "lock the screen") run **instantly and offline
 > with no Claude call**. Anything ambiguous or reasoning-heavy escalates to
 > Claude — and on escalation it captures the screen and OCRs it so Claude can
-> answer about what's actually on your display ("what does this error mean?").
-> A neural voice comes next (roadmap at the bottom).
+> answer about what's on your display ("what does this error mean?"), speaks the
+> reply with a **neural voice** (Kokoro, Phase 4), and can now **act on the Mac
+> through the same local skills, exposed to Claude as MCP tools** (Phase 5) — so
+> "it's too bright and too loud" actually adjusts things. Remaining Phase 5 work
+> (smarter router, wake word) is in the roadmap at the bottom.
 
 ---
 
@@ -39,8 +42,10 @@ jarvisai/
 │   └── router.py      # normalized keyword/regex matching → local vs escalate
 ├── skills/
 │   ├── base.py        # normalize_text() + Skill/Match types
-│   ├── actions.py     # the handlers (source of truth for Phase 5 MCP tools)
-│   └── registry.py    # trigger patterns wired to actions
+│   ├── actions.py     # the handlers — single source of truth (router + MCP)
+│   ├── registry.py    # trigger patterns wired to actions
+│   └── mcp_server.py  # Phase 5: same handlers exposed to Claude as MCP tools
+│                      #          (pure-stdlib stdio JSON-RPC, zero deps)
 └── perception/
     ├── screen.py      # `screencapture -x` frame grab
     ├── ocr.py         # Apple Vision (ocrmac) → Tesseract fallback
@@ -172,6 +177,38 @@ and nothing is ever streamed.
 
 ---
 
+## Skills as Claude tools (Phase 5)
+
+The deterministic skills answer instantly on a confident keyword match. But a
+request the router *can't* confidently match ("it's too bright and too loud",
+"open my mail and my calendar") escalates to Claude — and now, on escalation,
+Claude can **call those same skills as tools** instead of only describing what to
+do. The handlers in `skills/actions.py` stay the single source of truth; a
+small **pure-stdlib stdio MCP server** (`skills/mcp_server.py`) wraps them, and
+`claude -p` loads it via `--mcp-config` with `--strict-mcp-config`.
+
+- **Local only, still one cloud call.** The tools run the same offline macOS
+  built-ins as the instant tier — no new network. `--strict-mcp-config` means
+  each Claude call sees *only* Jarvis's server, never any global MCP servers you
+  have configured, so the tool surface stays narrow and predictable.
+- **No new dependencies.** The server is standard-library JSON-RPC over stdio,
+  run by the same Python as Jarvis. (Chosen over the `mcp` SDK precisely because
+  the app runs on Python 3.14, where the SDK's native deps can lack wheels.)
+- **Tools exposed:** `open_app`, `set_volume`, `set_brightness`, `lock_screen`,
+  and read-only `get_battery` / `get_disk` / `get_memory` / `get_cpu` /
+  `get_macos_version` / `get_system_status` / `get_time` / `get_date`.
+
+### Phase 5 acceptance test
+
+- *"it's too bright and a bit too loud"* → **escalates**, and Claude calls
+  `set_brightness` (down) and `set_volume` (down), then gives a short spoken
+  confirmation. (A single "brightness down" still runs **instantly** as a local
+  skill — escalation is for the requests the router can't match.)
+- Inspect what's wired: `python skills/mcp_server.py --list-tools`.
+- Turn it off any time with `[mcp] enabled = false`.
+
+---
+
 ## Configuration (`config.toml`)
 
 - **`[hotkey] keys`** — push-to-talk combo. Default `["ctrl","alt"]`. Other
@@ -183,13 +220,20 @@ and nothing is ever streamed.
   List `say` voices with `say -v '?'`.
 - **`[claude]`** — `allowed_tools` (kept to `["Read"]`, read-only, in Phase 1),
   the spoken-style hint, and reset phrases.
+- **`[mcp]`** — Phase 5. `enabled` exposes the local skills to Claude as MCP
+  tools; `strict = true` keeps each Claude call to *only* Jarvis's server
+  (ignoring any global MCP servers). `python` selects the interpreter for the
+  stdio server (empty = the one running Jarvis). `tool_hint` tells Claude it may
+  act via those tools.
 
 ---
 
 ## Design guarantees
 
 - **One cloud call only.** `claude -p` is the sole network dependency, on your
-  subscription. No API keys anywhere.
+  subscription. No API keys anywhere. The Phase 5 MCP tools Claude can call are
+  all **local** (the same offline macOS built-ins as the skill tier), and
+  `--strict-mcp-config` keeps each call scoped to *only* Jarvis's own server.
 - **Event-driven, never streaming.** Audio/screen are only touched on a hotkey
   press — nothing is streamed continuously to any model.
 - **Only `.result` is spoken.** We always use `--output-format json` and read
@@ -221,7 +265,12 @@ and nothing is ever streamed.
   battery, volume, time…) that runs instantly with no Claude call; escalate
   only when unsure.
 - **Phase 3 ✅** — screen perception: on escalation, `screencapture` + Apple Vision
-  OCR feed on-screen context into the prompt, with a change-detection cache. **(this)**
-- **Phase 4** — swap `say` for Kokoro-82M neural TTS behind the same interface.
-- **Phase 5** — smarter Ollama-based router, "Hey Jarvis" wake word, and the
-  skill registry exposed to Claude Code as an MCP server.
+  OCR feed on-screen context into the prompt, with a change-detection cache.
+- **Phase 4 ✅** — swap `say` for Kokoro-82M neural TTS behind the same interface,
+  with automatic fallback to `say` if it can't start.
+- **Phase 5 🚧** — three parts:
+  - ✅ **skill registry exposed to Claude as an MCP server** (`skills/mcp_server.py`),
+    so escalated requests can *act*, not just answer. **(this)**
+  - ⬜ smarter **Ollama-based router** (local LLM intent classifier) behind the
+    existing router interface.
+  - ⬜ **"Hey Jarvis" wake word** so push-to-talk becomes optional.
