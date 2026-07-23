@@ -9,10 +9,14 @@ pynput>=1.7.6           # global push-to-talk hotkey (needs Accessibility permis
 ocrmac>=1.0.0           # Apple Vision OCR (primary); pulls in Pillow + pyobjc
 # pytesseract           # OPTIONAL Tesseract fallback (also: `brew install tesseract`)
 
+# Phase 5 (skills as Claude tools): the MCP server is PURE STANDARD LIBRARY —
+# no new dependencies. It runs in the same interpreter as Jarvis and Claude
+# Code launches it over stdio. (Kokoro deps live in requirements-kokoro.txt.)
+#
 # ── Not needed yet; added in later phases ──
 # kokoro            # Phase 4: Kokoro-82M neural TTS (CPU)
 # soundfile         # Phase 4: play Kokoro audio
-# openwakeword      # Phase 5: "Hey Jarvis" wake word
+# openwakeword      # Phase 5 (later): "Hey Jarvis" wake word
 #
 # External (non-pip) tools, installed separately — see README:
 #   whisper.cpp  ->  brew install whisper-cpp
