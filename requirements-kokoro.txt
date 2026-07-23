@@ -1,0 +1,10 @@
+# Kokoro-82M neural TTS (Phase 4) — installed in a SEPARATE Python 3.11 venv
+# (.venv-kokoro), because this dependency chain (misaki → spacy → blis) has no
+# wheels for the main app's Python 3.14. The main app talks to it as a
+# subprocess; see voice/kokoro_synth.py.
+#
+#   python3.11 -m venv .venv-kokoro
+#   ./.venv-kokoro/bin/pip install -r requirements-kokoro.txt
+#
+kokoro>=0.9.4       # pulls torch, misaki, spacy, huggingface_hub
+soundfile>=0.12     # write 24 kHz WAV
