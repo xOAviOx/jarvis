@@ -2,6 +2,7 @@
 __pycache__/
 *.py[cod]
 .venv/
+.venv-kokoro/
 venv/
 
 # whisper.cpp models (large; download per README)
@@ -11,6 +12,8 @@ models/
 # runtime scratch
 /tmp/jarvis_*
 *.wav
+# generated at startup; holds machine-specific absolute paths
+.jarvis_mcp.json
 
 # macOS
 .DS_Store
