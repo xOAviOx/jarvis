@@ -13,10 +13,16 @@ import subprocess
 
 class ClaudeSession:
     def __init__(self, allowed_tools: list[str] | None = None,
-                 append_system_prompt: str | None = None, binary: str = "claude"):
+                 append_system_prompt: str | None = None, binary: str = "claude",
+                 mcp_config_path: str | None = None, strict_mcp: bool = False):
         self.binary = binary
         self.allowed_tools = allowed_tools or ["Read"]
         self.append_system_prompt = append_system_prompt
+        # Phase 5: a JSON file describing the local skills MCP server. When set,
+        # Claude can call those tools; strict_mcp keeps it to ONLY this server
+        # (ignoring any global MCP config), so the tool surface stays narrow.
+        self.mcp_config_path = mcp_config_path
+        self.strict_mcp = strict_mcp
         self.session_id: str | None = None
 
     def reset(self) -> None:
@@ -30,6 +36,11 @@ class ClaudeSession:
             "--output-format", "json",
             "--allowedTools", ",".join(self.allowed_tools),
         ]
+        if self.mcp_config_path:
+            cmd += ["--mcp-config", self.mcp_config_path]
+            if self.strict_mcp:
+                # Use ONLY our server; ignore the user's other global MCP servers.
+                cmd += ["--strict-mcp-config"]
         if self.append_system_prompt:
             cmd += ["--append-system-prompt", self.append_system_prompt]
         if self.session_id:
